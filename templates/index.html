@@ -102,10 +102,8 @@
                 </div>
 
                 <div class="camera-placeholder">
-                    <div class="camera-symbol">▣</div>
-                    <h3>Nenhuma câmera conectada</h3>
-                    <p>A imagem ao vivo aparecerá aqui quando integrarmos a webcam.</p>
-                </div>
+    <img src="{{ url_for('video_feed') }}" alt="Imagem da webcam" id="camera-feed">
+</div>
 
                 <div class="controls">
                     <button id="start-button" class="button start">▶ Iniciar monitoramento</button>

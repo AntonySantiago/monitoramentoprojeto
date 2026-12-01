@@ -220,19 +220,25 @@ header p, .welcome p, .card p, .panel-heading p {
     white-space: nowrap;
 }
 
+
 .camera-placeholder {
     height: 290px;
     background: #0b121d;
     border: 1px dashed #35445a;
     border-radius: 9px;
     margin: 20px 0;
+    overflow: hidden;
     display: flex;
-    flex-direction: column;
     justify-content: center;
     align-items: center;
-    text-align: center;
-    padding: 20px;
 }
+
+#camera-feed {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
 
 .camera-symbol {
     font-size: 42px;
