@@ -1,0 +1,139 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sentinel | Monitoramento</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <aside class="sidebar">
+        <div class="logo">
+            <div class="logo-icon">S</div>
+            <div>
+                <h2>Sentinel</h2>
+                <span>Monitoramento inteligente</span>
+            </div>
+        </div>
+
+        <nav>
+            <div class="nav-item active">▦ <span>Painel principal</span></div>
+            <div class="nav-item">◷ <span>Histórico</span></div>
+            <div class="nav-item">◎ <span>Dispositivos</span></div>
+        </nav>
+
+        <div class="sidebar-bottom">
+            <span class="connection-dot"></span>
+            Sistema local
+            <small>Windows · Python</small>
+        </div>
+    </aside>
+
+    <main class="main">
+        <header>
+            <div>
+                <span class="eyebrow">CENTRAL DE CONTROLE</span>
+                <h1>Painel principal</h1>
+                <p>Acompanhe o funcionamento do sistema.</p>
+            </div>
+
+            <div class="header-status">
+                <span class="connection-dot"></span>
+                Aplicação conectada
+            </div>
+        </header>
+
+        <section class="welcome">
+            <div>
+                <span class="eyebrow">VISÃO GERAL</span>
+                <h2>Bem-vindo ao Sentinel</h2>
+                <p>Controle o monitoramento e acompanhe os eventos do sistema.</p>
+            </div>
+            <div class="welcome-icon">⌁</div>
+        </section>
+
+        <section class="cards">
+            <article class="card">
+                <div class="card-top">
+                    <span>Monitoramento</span>
+                    <span class="card-icon">◉</span>
+                </div>
+                <h2 id="monitor-status">PAUSADO</h2>
+                <p id="monitor-description">Aguardando inicialização</p>
+            </article>
+
+            <article class="card">
+                <div class="card-top">
+                    <span>Câmera</span>
+                    <span class="card-icon">▣</span>
+                </div>
+                <h2 id="camera-status">Não conectada</h2>
+                <p>Captura de imagens</p>
+            </article>
+
+            <article class="card">
+                <div class="card-top">
+                    <span>ESP32</span>
+                    <span class="card-icon">⌘</span>
+                </div>
+                <h2 id="esp-status">Não conectada</h2>
+                <p>Controle físico</p>
+            </article>
+
+            <article class="card">
+                <div class="card-top">
+                    <span>Pessoas detectadas</span>
+                    <span class="card-icon">♙</span>
+                </div>
+                <h2 id="people-count">0</h2>
+                <p>Contagem ainda não integrada</p>
+            </article>
+        </section>
+
+        <section class="content-grid">
+            <article class="panel camera-panel">
+                <div class="panel-heading">
+                    <div>
+                        <h3>Visualização da câmera</h3>
+                        <p>Área reservada para a webcam</p>
+                    </div>
+                    <span class="tag">AGUARDANDO CÂMERA</span>
+                </div>
+
+                <div class="camera-placeholder">
+                    <div class="camera-symbol">▣</div>
+                    <h3>Nenhuma câmera conectada</h3>
+                    <p>A imagem ao vivo aparecerá aqui quando integrarmos a webcam.</p>
+                </div>
+
+                <div class="controls">
+                    <button id="start-button" class="button start">▶ Iniciar monitoramento</button>
+                    <button id="pause-button" class="button pause">Ⅱ Pausar monitoramento</button>
+                </div>
+            </article>
+
+            <article class="panel events-panel">
+                <div class="panel-heading">
+                    <div>
+                        <h3>Histórico de eventos</h3>
+                        <p>Atividades recentes</p>
+                    </div>
+                    <span class="tag">TEMPO REAL</span>
+                </div>
+
+                <div id="event-list" class="event-list">
+                    <p class="empty">Nenhum evento registrado.</p>
+                </div>
+            </article>
+        </section>
+
+        <footer>
+            <span>Sentinel · Sistema de Monitoramento · Versão 1.0</span>
+            <span id="clock"></span>
+        </footer>
+    </main>
+
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>
