@@ -351,3 +351,104 @@ footer {
         grid-template-columns: 1fr 1fr;
     }
 }
+
+
+.people-management {
+    margin-top: 24px;
+}
+
+.register-form {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    align-items: end;
+    gap: 16px;
+    margin-top: 24px;
+}
+
+.register-field {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.register-field label {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.register-field input,
+.register-field select {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #303746;
+    border-radius: 8px;
+    background: #171d29;
+    color: white;
+    outline: none;
+}
+
+.register-feedback {
+    margin-top: 16px;
+    font-size: 14px;
+}
+
+.people-list {
+    display: grid;
+    gap: 10px;
+    margin-top: 18px;
+}
+
+.person-item {
+    padding: 14px;
+    border: 1px solid #303746;
+    border-radius: 9px;
+    background: #171d29;
+}
+
+.person-info {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.person-info strong {
+    color: white;
+}
+
+.person-info span {
+    color: #36ce8b;
+    font-size: 13px;
+}
+
+.person-info small {
+    color: #929baa;
+}
+
+@media (max-width: 700px) {
+    .register-form {
+        grid-template-columns: 1fr;
+    }
+}
+
+.person-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 15px;
+}
+.person-log-item {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.delete-button {
+    padding: 8px 12px;
+    font-size: 12px;
+    background: #8f343b;
+    color: white;
+    border: none;
+    cursor: pointer;
+}
+.delete-button:hover {
+    background: #b9424b;
+}

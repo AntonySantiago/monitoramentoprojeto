@@ -9,189 +9,319 @@ from reconhecimento import (
     comparar_rostos
 )
 
-from banco import criar_tabelas, cadastrar_pessoa
+from banco import (
+    criar_tabelas,
+    cadastrar_pessoa,
+    adicionar_capturas,
+    listar_pessoas,
+    listar_rostos
+)
 
 DURACAO = 15
-MAXIMO_CAPTURAS = 12
-MINIMO_CAPTURAS = 5
+MAXIMO_TOTAL = 12
+MINIMO_INICIAL = 3
 INTERVALO_CAPTURA = 0.7
+LIMITE_DUPLICADA = 0.985
 
-criar_tabelas()
+def capturar_rostos(maximo, capturas_existentes):
+    camera = cv2.VideoCapture(0, cv2.CAP_DSHOW)
 
-nome = input("Nome da pessoa: ").strip()
+    if not camera.isOpened():
+        print("Não foi possível abrir a câmera!")
+        return None
 
-if not nome:
-    print("Nome inválido!")
-    exit()
+    capturas = []
+    inicio = time.time()
+    ultima_captura = 0
 
-print("\nClassificação:")
-print("1 - Confiável")
-print("2 - Desconhecido")
-print("3 - Não confiável")
+    print("\nCaptura automática iniciada!")
+    print("Olhe naturalmente para a câmera.")
+    print("Não é obrigatório virar o rosto.")
+    print("Pressione Q para cancelar.")
 
-opcao = input("Escolha: ")
+    while True:
+        sucesso, imagem = camera.read()
 
-classificacoes = {
-    "1": "confiável",
-    "2": "desconhecido",
-    "3": "não confiável"
-}
+        if not sucesso:
+            print("Erro ao capturar imagem!")
+            break
 
-if opcao not in classificacoes:
-    print("Classificação inválida!")
-    exit()
+        tempo_decorrido = time.time() - inicio
+        tempo_restante = max(0, DURACAO - int(tempo_decorrido))
 
-camera = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+        rostos = detectar_rostos(imagem)
+        mensagem = "Posicione seu rosto na camera"
 
-if not camera.isOpened():
-    print("Não foi possível abrir a câmera!")
-    exit()
+        if rostos is not None and len(rostos) == 1:
+            rosto = rostos[0]
+            x, y, largura, altura = map(int, rosto[:4])
+            confianca = float(rosto[14])
 
-capturas = []
-inicio = time.time()
-ultima_captura = 0
+            cv2.rectangle(
+                imagem,
+                (x, y),
+                (x + largura, y + altura),
+                (0, 255, 0),
+                2
+            )
 
-print("\nCadastro automático iniciado!")
-print("Olhe naturalmente para a câmera.")
-print("Você pode virar o rosto se desejar.")
-print("Pressione Q para cancelar.")
+            if largura >= 80 and altura >= 80 and confianca >= 0.80:
+                mensagem = "Rosto detectado - mantenha natural"
 
-while True:
-    sucesso, imagem = camera.read()
+                if (
+                    time.time() - ultima_captura >= INTERVALO_CAPTURA
+                    and len(capturas) < maximo
+                ):
+                    regiao = imagem[
+                        max(0, y):min(imagem.shape[0], y + altura),
+                        max(0, x):min(imagem.shape[1], x + largura)
+                    ]
 
-    if not sucesso:
-        print("Erro ao capturar imagem!")
-        break
+                    if regiao.size > 0:
+                        cinza = cv2.cvtColor(
+                            regiao,
+                            cv2.COLOR_BGR2GRAY
+                        )
 
-    tempo_decorrido = time.time() - inicio
-    tempo_restante = max(0, DURACAO - int(tempo_decorrido))
+                        nitidez = cv2.Laplacian(
+                            cinza,
+                            cv2.CV_64F
+                        ).var()
 
-    rostos = detectar_rostos(imagem)
+                        if nitidez >= 45:
+                            caracteristicas = extrair_caracteristicas(
+                                imagem,
+                                rosto
+                            )
 
-    mensagem = "Posicione seu rosto na camera"
+                            duplicada = False
 
-    if rostos is not None and len(rostos) == 1:
-        rosto = rostos[0]
+                            for anterior in capturas_existentes + capturas:
+                                similaridade = comparar_rostos(
+                                    caracteristicas,
+                                    anterior
+                                )
 
-        x, y, largura, altura = map(int, rosto[:4])
-        confianca = float(rosto[14])
+                                if similaridade >= LIMITE_DUPLICADA:
+                                    duplicada = True
+                                    break
 
-        cv2.rectangle(
+                            if not duplicada:
+                                capturas.append(caracteristicas)
+                                ultima_captura = time.time()
+
+                                print(
+                                    f"Nova captura: "
+                                    f"{len(capturas)}/{maximo}"
+                                )
+
+            else:
+                mensagem = "Aproxime-se e mantenha o rosto visivel"
+
+        elif rostos is not None and len(rostos) > 1:
+            mensagem = "Deixe apenas uma pessoa na camera"
+
+        cv2.putText(
             imagem,
-            (x, y),
-            (x + largura, y + altura),
+            mensagem,
+            (15, 30),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.55,
             (0, 255, 0),
             2
         )
 
-        if largura >= 80 and altura >= 80 and confianca >= 0.80:
-            mensagem = "Rosto detectado - mantenha natural"
+        cv2.putText(
+            imagem,
+            f"Novas capturas: {len(capturas)}/{maximo}",
+            (15, 65),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.65,
+            (255, 255, 255),
+            2
+        )
 
-            if (
-                time.time() - ultima_captura >= INTERVALO_CAPTURA
-                and len(capturas) < MAXIMO_CAPTURAS
-            ):
-                regiao = imagem[
-                    max(0, y):min(imagem.shape[0], y + altura),
-                    max(0, x):min(imagem.shape[1], x + largura)
-                ]
+        cv2.putText(
+            imagem,
+            f"Tempo restante: {tempo_restante}s",
+            (15, 100),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.65,
+            (255, 255, 255),
+            2
+        )
 
-                if regiao.size > 0:
-                    nitidez = cv2.Laplacian(
-                        cv2.cvtColor(regiao, cv2.COLOR_BGR2GRAY),
-                        cv2.CV_64F
-                    ).var()
+        cv2.imshow("Cadastro Sentinel", imagem)
 
-                    if nitidez >= 45:
-                        caracteristicas = extrair_caracteristicas(
-                            imagem,
-                            rosto
-                        )
+        tecla = cv2.waitKey(1) & 0xFF
 
-                        duplicada = False
+        if tecla == ord("q"):
+            print("Sessão cancelada.")
+            capturas = []
+            break
 
-                        for captura in capturas:
-                            similaridade = comparar_rostos(
-                                caracteristicas,
-                                captura
-                            )
+        if len(capturas) >= maximo:
+            break
 
-                            if similaridade >= 0.985:
-                                duplicada = True
-                                break
+        if tempo_decorrido >= DURACAO:
+            break
 
-                        if not duplicada:
-                            capturas.append(caracteristicas)
-                            ultima_captura = time.time()
-                            print(
-                                f"Captura {len(capturas)}/{MAXIMO_CAPTURAS}"
-                            )
+    camera.release()
+    cv2.destroyAllWindows()
 
-        else:
-            mensagem = "Aproxime-se e mantenha o rosto visivel"
+    return capturas
 
-    elif rostos is not None and len(rostos) > 1:
-        mensagem = "Deixe apenas uma pessoa na camera"
+def obter_capturas_pessoa(pessoa_id):
+    capturas = []
 
-    cv2.putText(
-        imagem,
-        mensagem,
-        (15, 30),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.55,
-        (0, 255, 0),
-        2
+    for rosto in listar_rostos():
+        if rosto["id"] == pessoa_id:
+            vetor = np.frombuffer(
+                rosto["embedding"],
+                dtype=np.float32
+            )
+            capturas.append(vetor)
+
+    return capturas
+
+def complementar_cadastro(pessoa_id, nome, total_atual):
+    while total_atual < MAXIMO_TOTAL:
+        print(f"\nPessoa: {nome}")
+        print(f"Capturas atuais: {total_atual}/{MAXIMO_TOTAL}")
+        print(f"Vagas restantes: {MAXIMO_TOTAL - total_atual}")
+
+        resposta = input(
+            "Deseja adicionar mais capturas agora? (s/n): "
+        ).strip().lower()
+
+        if resposta != "s":
+            break
+
+        existentes = obter_capturas_pessoa(pessoa_id)
+        vagas = MAXIMO_TOTAL - total_atual
+
+        novas = capturar_rostos(vagas, existentes)
+
+        if novas is None or len(novas) == 0:
+            print("Nenhuma nova captura foi obtida.")
+            break
+
+        quantidade = adicionar_capturas(pessoa_id, novas)
+        total_atual += quantidade
+
+        print(f"\n{quantidade} capturas adicionadas!")
+        print(f"Total armazenado: {total_atual}/{MAXIMO_TOTAL}")
+
+    if total_atual >= MAXIMO_TOTAL:
+        print("\nLimite de 12 capturas atingido!")
+
+criar_tabelas()
+
+print("\n===== SENTINEL - CADASTRO FACIAL =====")
+print("1 - Cadastrar nova pessoa")
+print("2 - Complementar cadastro existente")
+
+opcao = input("\nEscolha: ").strip()
+
+if opcao == "1":
+    nome = input("\nNome da pessoa: ").strip()
+
+    if not nome:
+        print("Nome inválido!")
+        exit()
+
+    pessoas = listar_pessoas()
+
+    if any(p["nome"].strip().lower() == nome.lower() for p in pessoas):
+        print("Essa pessoa já está cadastrada!")
+        print("Use a opção 2 para adicionar capturas.")
+        exit()
+
+    print("\nClassificação:")
+    print("1 - Confiável")
+    print("2 - Desconhecido")
+    print("3 - Não confiável")
+
+    escolha = input("Escolha: ").strip()
+
+    classificacoes = {
+        "1": "confiável",
+        "2": "desconhecido",
+        "3": "não confiável"
+    }
+
+    if escolha not in classificacoes:
+        print("Classificação inválida!")
+        exit()
+
+    capturas = capturar_rostos(MAXIMO_TOTAL, [])
+
+    if capturas is None or len(capturas) < MINIMO_INICIAL:
+        print("\nCadastro não realizado.")
+        print("São necessárias pelo menos 3 capturas.")
+        exit()
+
+    pessoa_id = cadastrar_pessoa(
+        nome,
+        classificacoes[escolha],
+        capturas
     )
 
-    cv2.putText(
-        imagem,
-        f"Capturas: {len(capturas)}/{MAXIMO_CAPTURAS}",
-        (15, 65),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.65,
-        (255, 255, 255),
-        2
+    print("\nCadastro inicial concluído!")
+    print(f"Pessoa: {nome}")
+    print(f"ID: {pessoa_id}")
+    print(f"Capturas: {len(capturas)}/{MAXIMO_TOTAL}")
+
+    complementar_cadastro(
+        pessoa_id,
+        nome,
+        len(capturas)
     )
 
-    cv2.putText(
-        imagem,
-        f"Tempo restante: {tempo_restante}s",
-        (15, 100),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.65,
-        (255, 255, 255),
-        2
+elif opcao == "2":
+    pessoas = listar_pessoas()
+
+    if not pessoas:
+        print("Não existem pessoas cadastradas!")
+        exit()
+
+    print("\n===== PESSOAS CADASTRADAS =====")
+
+    for pessoa in pessoas:
+        print(
+            f"ID: {pessoa['id']} | "
+            f"Nome: {pessoa['nome']} | "
+            f"Capturas: {pessoa['quantidade_capturas']}/{MAXIMO_TOTAL}"
+        )
+
+    try:
+        pessoa_id = int(input("\nDigite o ID da pessoa: "))
+    except ValueError:
+        print("ID inválido!")
+        exit()
+
+    pessoa = next(
+        (p for p in pessoas if p["id"] == pessoa_id),
+        None
     )
 
-    cv2.imshow("Cadastro automatico Sentinel", imagem)
+    if pessoa is None:
+        print("Pessoa não encontrada!")
+        exit()
 
-    tecla = cv2.waitKey(1) & 0xFF
+    total_atual = pessoa["quantidade_capturas"]
 
-    if tecla == ord("q"):
-        print("Cadastro cancelado.")
-        capturas = []
-        break
+    if total_atual >= MAXIMO_TOTAL:
+        print("Essa pessoa já possui 12 capturas!")
+        exit()
 
-    if tempo_decorrido >= DURACAO:
-        break
-
-camera.release()
-cv2.destroyAllWindows()
-
-if len(capturas) < MINIMO_CAPTURAS:
-    print(
-        f"Cadastro nao realizado. Foram obtidas apenas "
-        f"{len(capturas)} capturas validas."
+    complementar_cadastro(
+        pessoa_id,
+        pessoa["nome"],
+        total_atual
     )
-    exit()
 
-pessoa_id = cadastrar_pessoa(
-    nome,
-    classificacoes[opcao],
-    capturas
-)
+else:
+    print("Opção inválida!")
 
-print("\nCadastro concluido!")
-print(f"Pessoa: {nome}")
-print(f"ID: {pessoa_id}")
-print(f"Capturas salvas: {len(capturas)}")
+print("\nProcesso finalizado!")

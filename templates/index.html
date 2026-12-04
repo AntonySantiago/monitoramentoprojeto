@@ -19,8 +19,6 @@
 
         <nav>
             <div class="nav-item active">▦ <span>Painel principal</span></div>
-            <div class="nav-item">◷ <span>Histórico</span></div>
-            <div class="nav-item">◎ <span>Dispositivos</span></div>
         </nav>
 
         <div class="sidebar-bottom">
@@ -37,7 +35,6 @@
                 <h1>Painel principal</h1>
                 <p>Acompanhe o funcionamento do sistema.</p>
             </div>
-
             <div class="header-status">
                 <span class="connection-dot"></span>
                 Aplicação conectada
@@ -98,12 +95,12 @@
                         <h3>Visualização da câmera</h3>
                         <p>Área reservada para a webcam</p>
                     </div>
-                    <span class="tag">AGUARDANDO CÂMERA</span>
+                    <span class="tag">TEMPO REAL</span>
                 </div>
 
                 <div class="camera-placeholder">
-    <img src="{{ url_for('video_feed') }}" alt="Imagem da webcam" id="camera-feed">
-</div>
+                    <img src="{{ url_for('video_feed') }}" alt="Imagem da webcam" id="camera-feed">
+                </div>
 
                 <div class="controls">
                     <button id="start-button" class="button start">▶ Iniciar monitoramento</button>
@@ -115,7 +112,7 @@
                 <div class="panel-heading">
                     <div>
                         <h3>Histórico de eventos</h3>
-                        <p>Atividades recentes</p>
+                        <p>Atividades recentes do sistema</p>
                     </div>
                     <span class="tag">TEMPO REAL</span>
                 </div>
@@ -124,6 +121,66 @@
                     <p class="empty">Nenhum evento registrado.</p>
                 </div>
             </article>
+        </section>
+
+        <section class="panel people-management">
+            <div class="panel-heading">
+                <div>
+                    <h3>Cadastrar pessoa</h3>
+                    <p>Adicione uma pessoa ao reconhecimento facial.</p>
+                </div>
+                <span class="tag">CADASTRO</span>
+            </div>
+
+            <form id="register-form" class="register-form">
+                <div class="register-field">
+                    <label for="new-person-name">Nome da pessoa</label>
+                    <input type="text" id="new-person-name" placeholder="Digite o nome" required minlength="2">
+                </div>
+
+                <div class="register-field">
+                    <label for="new-person-class">Classificação</label>
+                    <select id="new-person-class">
+                        <option value="confiável">Confiável</option>
+                        <option value="desconhecido" selected>Desconhecido</option>
+                        <option value="não confiável">Não confiável</option>
+                    </select>
+                </div>
+
+                <button type="submit" id="register-button" class="button start">
+                    Cadastrar pessoa
+                </button>
+            </form>
+
+            <p id="register-feedback" class="register-feedback"></p>
+        </section>
+
+        <section class="panel people-management">
+            <div class="panel-heading">
+                <div>
+                    <h3>Pessoas cadastradas</h3>
+                    <p>Consulte as pessoas armazenadas no Sentinel.</p>
+                </div>
+                <span class="tag">CADASTROS</span>
+            </div>
+
+            <div id="people-list" class="people-list">
+                <p class="empty">Carregando cadastros...</p>
+            </div>
+        </section>
+
+        <section class="panel people-management">
+            <div class="panel-heading">
+                <div>
+                    <h3>Histórico de pessoas</h3>
+                    <p>Registro individual das pessoas detectadas pela câmera.</p>
+                </div>
+                <span class="tag">REGISTROS</span>
+            </div>
+
+            <div id="person-log-list" class="person-log-list">
+                <p class="empty">Carregando histórico...</p>
+            </div>
         </section>
 
         <footer>

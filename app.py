@@ -1,15 +1,28 @@
 
-from flask import Flask, render_template, jsonify, Response
+from flask import Flask, render_template, jsonify, Response, request
 from datetime import datetime
+import time
 from threading import Lock
+from collections import deque, Counter
 from ultralytics import YOLO
+from reconhecimento import extrair_caracteristicas, comparar_rostos
+from banco import (
+    criar_tabelas,
+    listar_rostos,
+    listar_pessoas,
+    cadastrar_pessoa,
+    registrar_log_pessoa,
+    listar_logs_pessoas,
+    excluir_log_pessoa,
+    excluir_pessoa
+)
 import cv2
 import torch
+import numpy as np
 import os
 
 app = Flask(__name__)
 
-# Otimização do processamento pela CPU
 torch.set_num_threads(3)
 
 try:
@@ -20,6 +33,12 @@ except RuntimeError:
 cv2.setNumThreads(1)
 
 trava = Lock()
+trava_frame = Lock()
+trava_detector = Lock()
+trava_modelo = Lock()
+trava_cadastros = Lock()
+
+ultimo_frame = None
 
 estado = {
     "monitoramento": False,
@@ -27,10 +46,68 @@ estado = {
     "esp32": "Não conectada",
     "pessoas": 0,
     "rostos": 0,
-    "rastreamentos": []
+    "rastreamentos": [],
+    "identificacoes": []
 }
 
 eventos = []
+
+LIMITE_SIMILARIDADE = 0.363
+TAMANHO_HISTORICO = 7
+MINIMO_CONFIRMACOES = 4
+DISTANCIA_MAXIMA = 120
+
+
+def registrar_evento(mensagem):
+    horario = datetime.now().strftime("%H:%M:%S")
+
+    with trava:
+        eventos.insert(0, {
+            "horario": horario,
+            "mensagem": mensagem
+        })
+        del eventos[50:]
+
+
+def carregar_cadastros():
+    criar_tabelas()
+    registros = listar_rostos()
+    novos_cadastros = {}
+
+    for registro in registros:
+        pessoa_id = registro["id"]
+
+        if pessoa_id not in novos_cadastros:
+            novos_cadastros[pessoa_id] = {
+                "id": pessoa_id,
+                "nome": registro["nome"],
+                "classificacao": registro["classificacao"],
+                "capturas": []
+            }
+
+        vetor = np.frombuffer(
+            registro["embedding"],
+            dtype=np.float32
+        ).copy()
+
+        novos_cadastros[pessoa_id]["capturas"].append(vetor)
+
+    return novos_cadastros
+
+
+def atualizar_cache_cadastros():
+    global cadastros
+
+    novos_cadastros = carregar_cadastros()
+
+    with trava_cadastros:
+        cadastros = novos_cadastros
+
+    return len(novos_cadastros)
+
+
+print("Preparando banco de dados...")
+criar_tabelas()
 
 print("Carregando modelo YOLO...")
 modelo = YOLO("yolo11n.pt")
@@ -54,19 +131,15 @@ detector_rosto = cv2.FaceDetectorYN.create(
 
 print("Detector YuNet carregado!")
 
-def registrar_evento(mensagem):
-    horario = datetime.now().strftime("%H:%M:%S")
+print("Carregando cadastros faciais...")
+cadastros = carregar_cadastros()
+print(f"{len(cadastros)} pessoa(s) cadastrada(s)!")
 
-    with trava:
-        eventos.insert(0, {
-            "horario": horario,
-            "mensagem": mensagem
-        })
-        del eventos[50:]
 
 @app.route("/")
 def inicio():
     return render_template("index.html")
+
 
 @app.route("/api/status")
 def status():
@@ -75,6 +148,268 @@ def status():
         dados["eventos"] = eventos.copy()
 
     return jsonify(dados)
+
+
+@app.route("/api/atualizar_cadastros", methods=["POST"])
+def atualizar_cadastros():
+    quantidade = atualizar_cache_cadastros()
+
+    registrar_evento(
+        f"Cadastros faciais atualizados: {quantidade} pessoa(s)"
+    )
+
+    return jsonify({
+        "sucesso": True,
+        "pessoas": quantidade
+    })
+
+
+@app.route("/api/pessoas")
+def api_pessoas():
+    pessoas = listar_pessoas()
+
+    return jsonify([
+        {
+            "id": pessoa["id"],
+            "nome": pessoa["nome"],
+            "classificacao": pessoa["classificacao"],
+            "capturas": pessoa["quantidade_capturas"]
+        }
+        for pessoa in pessoas
+    ])
+
+
+@app.route("/api/logs_pessoas")
+def api_logs_pessoas():
+    logs = listar_logs_pessoas()
+
+    return jsonify([
+        {
+            "id": log["id"],
+            "pessoa_id": log["pessoa_id"],
+            "nome": log["nome"],
+            "classificacao": log["classificacao"],
+            "evento": log["evento"],
+            "horario": log["horario"]
+        }
+        for log in logs
+    ])
+
+
+@app.route("/api/logs_pessoas/<int:log_id>", methods=["DELETE"])
+def api_excluir_log(log_id):
+    excluido = excluir_log_pessoa(log_id)
+
+    if not excluido:
+        return jsonify({
+            "sucesso": False,
+            "mensagem": "Registro não encontrado."
+        }), 404
+
+    registrar_evento("Um registro do histórico foi excluído.")
+
+    return jsonify({
+        "sucesso": True,
+        "mensagem": "Registro excluído com sucesso."
+    })
+
+
+@app.route("/api/pessoas/<int:pessoa_id>", methods=["DELETE"])
+def api_excluir_pessoa(pessoa_id):
+    pessoa = next(
+        (p for p in listar_pessoas() if p["id"] == pessoa_id),
+        None
+    )
+
+    if pessoa is None:
+        return jsonify({
+            "sucesso": False,
+            "mensagem": "Pessoa não encontrada."
+        }), 404
+
+    excluida = excluir_pessoa(pessoa_id)
+
+    if not excluida:
+        return jsonify({
+            "sucesso": False,
+            "mensagem": "Não foi possível excluir a pessoa."
+        }), 500
+
+    quantidade = atualizar_cache_cadastros()
+
+    registrar_evento(
+        f"Cadastro excluído: {pessoa['nome']}"
+    )
+
+    return jsonify({
+        "sucesso": True,
+        "mensagem": "Cadastro excluído com sucesso.",
+        "pessoas": quantidade
+    })
+
+
+@app.route("/api/cadastrar", methods=["POST"])
+def api_cadastrar():
+    dados = request.get_json(silent=True) or {}
+
+    nome = str(dados.get("nome", "")).strip()
+    classificacao = str(
+        dados.get("classificacao", "desconhecido")
+    ).strip().lower()
+
+    if len(nome) < 2:
+        return jsonify({
+            "sucesso": False,
+            "mensagem": "Informe um nome com pelo menos 2 caracteres."
+        }), 400
+
+    classificacoes_validas = [
+        "confiável",
+        "desconhecido",
+        "não confiável"
+    ]
+
+    if classificacao not in classificacoes_validas:
+        return jsonify({
+            "sucesso": False,
+            "mensagem": "Classificação inválida."
+        }), 400
+
+    if any(
+        p["nome"].strip().casefold() == nome.casefold()
+        for p in listar_pessoas()
+    ):
+        return jsonify({
+            "sucesso": False,
+            "mensagem": "Já existe uma pessoa cadastrada com esse nome."
+        }), 409
+
+    with trava_frame:
+        quadro_disponivel = ultimo_frame is not None
+
+    if not quadro_disponivel:
+        return jsonify({
+            "sucesso": False,
+            "mensagem": "A câmera ainda não está disponível. Aguarde a imagem aparecer e tente novamente."
+        }), 503
+
+    capturas = []
+    inicio_captura = time.monotonic()
+    ultima_captura = 0
+
+    while (
+        len(capturas) < 12
+        and time.monotonic() - inicio_captura < 12
+    ):
+        with trava_frame:
+            imagem = (
+                ultimo_frame.copy()
+                if ultimo_frame is not None
+                else None
+            )
+
+        if imagem is None:
+            time.sleep(0.2)
+            continue
+
+        agora = time.monotonic()
+
+        if agora - ultima_captura < 0.65:
+            time.sleep(0.1)
+            continue
+
+        with trava_detector:
+            detector_rosto.setInputSize(
+                (imagem.shape[1], imagem.shape[0])
+            )
+            _, rostos_detectados = detector_rosto.detect(imagem)
+
+        if rostos_detectados is None or len(rostos_detectados) == 0:
+            time.sleep(0.15)
+            continue
+
+        rosto = max(
+            rostos_detectados,
+            key=lambda r: float(r[2] * r[3])
+        )
+
+        x, y, largura, altura = map(int, rosto[:4])
+        confianca = float(rosto[14])
+
+        if largura < 80 or altura < 80 or confianca < 0.80:
+            time.sleep(0.15)
+            continue
+
+        x1 = max(0, x)
+        y1 = max(0, y)
+        x2 = min(imagem.shape[1], x + largura)
+        y2 = min(imagem.shape[0], y + altura)
+
+        recorte = imagem[y1:y2, x1:x2]
+
+        if (
+            recorte.size == 0
+            or cv2.Laplacian(
+                recorte,
+                cv2.CV_64F
+            ).var() < 45
+        ):
+            time.sleep(0.15)
+            continue
+
+        with trava_modelo:
+            caracteristicas = extrair_caracteristicas(
+                imagem,
+                rosto
+            )
+
+        repetida = False
+
+        for captura in capturas:
+            with trava_modelo:
+                similaridade = comparar_rostos(
+                    caracteristicas,
+                    captura
+                )
+
+            if similaridade >= 0.985:
+                repetida = True
+                break
+
+        if not repetida:
+            capturas.append(caracteristicas)
+            ultima_captura = agora
+
+        time.sleep(0.1)
+
+    if len(capturas) < 3:
+        return jsonify({
+            "sucesso": False,
+            "mensagem": (
+                f"Consegui capturar apenas {len(capturas)} amostra(s). "
+                "Tente novamente com o rosto bem iluminado e de frente para a câmera."
+            )
+        }), 400
+
+    pessoa_id = cadastrar_pessoa(
+        nome,
+        classificacao,
+        capturas
+    )
+
+    atualizar_cache_cadastros()
+
+    registrar_evento(
+        f"Nova pessoa cadastrada: {nome} ({classificacao})"
+    )
+
+    return jsonify({
+        "sucesso": True,
+        "mensagem": f"{nome} cadastrado(a) com {len(capturas)} capturas!",
+        "id": pessoa_id,
+        "capturas": len(capturas)
+    })
+
 
 @app.route("/api/iniciar", methods=["POST"])
 def iniciar():
@@ -87,6 +422,7 @@ def iniciar():
 
     return jsonify({"sucesso": True})
 
+
 @app.route("/api/pausar", methods=["POST"])
 def pausar():
     with trava:
@@ -95,26 +431,70 @@ def pausar():
         estado["pessoas"] = 0
         estado["rostos"] = 0
         estado["rastreamentos"] = []
+        estado["identificacoes"] = []
 
     if precisa_registrar:
         registrar_evento("Monitoramento pausado")
 
     return jsonify({"sucesso": True})
 
+
+def reconhecer_rosto(caracteristicas):
+    melhor_pessoa = None
+    maior_similaridade = -1
+
+    with trava_cadastros:
+        cadastros_atual = cadastros.copy()
+
+    for pessoa_id, pessoa in cadastros_atual.items():
+        for captura in pessoa["capturas"]:
+            with trava_modelo:
+                similaridade = comparar_rostos(
+                    caracteristicas,
+                    captura
+                )
+
+            if similaridade > maior_similaridade:
+                maior_similaridade = similaridade
+                melhor_pessoa = pessoa
+
+    if (
+        melhor_pessoa is not None
+        and maior_similaridade >= LIMITE_SIMILARIDADE
+    ):
+        identificacao = (
+            f"{melhor_pessoa['nome']} - "
+            f"{melhor_pessoa['classificacao']}"
+        )
+
+        return identificacao, maior_similaridade, melhor_pessoa
+
+    return "Desconhecido", maior_similaridade, None
+
+
 def gerar_imagem():
+    global ultimo_frame
+
     camera = cv2.VideoCapture(0, cv2.CAP_DSHOW)
 
     if not camera.isOpened():
+        with trava_frame:
+            ultimo_frame = None
+
         with trava:
             estado["camera"] = "Não conectada"
+
         return
 
     camera.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
     camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
     camera.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
-    # Configura o tamanho do YuNet uma única vez
     detector_rosto.setInputSize((640, 480))
+
+    rastros_rosto = {}
+    proximo_id_rosto = 1
+    contador_quadros = 0
 
     with trava:
         estado["camera"] = "Conectada"
@@ -126,11 +506,15 @@ def gerar_imagem():
             if not sucesso:
                 break
 
+            with trava_frame:
+                ultimo_frame = imagem.copy()
+
+            contador_quadros += 1
+
             with trava:
                 monitorando = estado["monitoramento"]
 
             if monitorando:
-                # Detecção e rastreamento de pessoas
                 resultado = modelo.track(
                     imagem,
                     persist=True,
@@ -151,48 +535,198 @@ def gerar_imagem():
 
                 imagem_exibicao = resultado.plot()
 
-                # Detecção de rostos
-                _, rostos_detectados = detector_rosto.detect(imagem)
+                with trava_detector:
+                    detector_rosto.setInputSize(
+                        (imagem.shape[1], imagem.shape[0])
+                    )
+                    _, rostos_detectados = detector_rosto.detect(imagem)
 
                 quantidade_rostos = 0
+                identificacoes = []
+                rastros_usados = []
 
                 if rostos_detectados is not None:
                     for rosto in rostos_detectados:
-                        x, y, w, h = map(int, rosto[:4])
-                        confianca = float(rosto[14])
+                        x, y, largura, altura = map(int, rosto[:4])
+
+                        quantidade_rostos += 1
+
+                        if largura < 60 or altura < 60:
+                            continue
+
+                        with trava_modelo:
+                            caracteristicas = extrair_caracteristicas(
+                                imagem,
+                                rosto
+                            )
+
+                        identificacao, similaridade, pessoa_match = (
+                            reconhecer_rosto(caracteristicas)
+                        )
+
+                        centro_x = x + largura // 2
+                        centro_y = y + altura // 2
+
+                        melhor_rastro = None
+                        menor_distancia = DISTANCIA_MAXIMA
+
+                        for rastro_id, rastro in rastros_rosto.items():
+                            if rastro_id in rastros_usados:
+                                continue
+
+                            distancia = np.sqrt(
+                                (centro_x - rastro["x"]) ** 2 +
+                                (centro_y - rastro["y"]) ** 2
+                            )
+
+                            if distancia < menor_distancia:
+                                menor_distancia = distancia
+                                melhor_rastro = rastro
+
+                        if melhor_rastro is None:
+                            melhor_rastro = {
+                                "id": proximo_id_rosto,
+                                "x": centro_x,
+                                "y": centro_y,
+                                "historico": deque(
+                                    maxlen=TAMANHO_HISTORICO
+                                ),
+                                "ultimo_quadro": contador_quadros,
+                                "identificacao": None
+                            }
+
+                            rastros_rosto[proximo_id_rosto] = melhor_rastro
+                            proximo_id_rosto += 1
+
+                        rastro_id = melhor_rastro["id"]
+
+                        melhor_rastro["x"] = centro_x
+                        melhor_rastro["y"] = centro_y
+                        melhor_rastro["ultimo_quadro"] = contador_quadros
+
+                        melhor_rastro["historico"].append(identificacao)
+
+                        rastros_usados.append(rastro_id)
+
+                        contagem = Counter(
+                            melhor_rastro["historico"]
+                        )
+
+                        identificacao_estavel, quantidade = (
+                            contagem.most_common(1)[0]
+                        )
+
+                        if quantidade >= MINIMO_CONFIRMACOES:
+                            texto = identificacao_estavel
+                        else:
+                            texto = "Analisando..."
+
+                        identificacao_anterior = (
+                            melhor_rastro["identificacao"]
+                        )
+
+                        if (
+                            texto != "Analisando..."
+                            and texto != identificacao_anterior
+                        ):
+                            if texto == "Desconhecido":
+                                registrar_log_pessoa(
+                                    None,
+                                    "Desconhecido",
+                                    "desconhecido",
+                                    "Pessoa sem cadastro detectada"
+                                )
+
+                                registrar_evento(
+                                    "Pessoa desconhecida detectada"
+                                )
+
+                            elif (
+                                pessoa_match is not None
+                                and texto == identificacao
+                            ):
+                                registrar_log_pessoa(
+                                    pessoa_match["id"],
+                                    pessoa_match["nome"],
+                                    pessoa_match["classificacao"],
+                                    "Pessoa cadastrada detectada"
+                                )
+
+                                registrar_evento(
+                                    f"Rosto identificado: {texto}"
+                                )
+
+                            melhor_rastro["identificacao"] = texto
+
+                        if texto != "Analisando...":
+                            identificacoes.append({
+                                "id": rastro_id,
+                                "nome": texto,
+                                "similaridade": round(
+                                    similaridade,
+                                    3
+                                )
+                            })
+
+                        if texto == "Desconhecido":
+                            cor = (0, 165, 255)
+                        elif texto == "Analisando...":
+                            cor = (0, 255, 255)
+                        elif "não confiável" in texto:
+                            cor = (0, 0, 255)
+                        else:
+                            cor = (0, 255, 0)
 
                         cv2.rectangle(
                             imagem_exibicao,
                             (x, y),
-                            (x + w, y + h),
-                            (0, 255, 0),
+                            (x + largura, y + altura),
+                            cor,
                             2
                         )
 
                         cv2.putText(
                             imagem_exibicao,
-                            f"Rosto: {confianca:.0%}",
+                            texto,
                             (x, max(y - 10, 20)),
                             cv2.FONT_HERSHEY_SIMPLEX,
                             0.5,
-                            (0, 255, 0),
+                            cor,
                             2
                         )
 
-                        quantidade_rostos += 1
+                        cv2.putText(
+                            imagem_exibicao,
+                            f"Similaridade: {similaridade:.3f}",
+                            (x, y + altura + 18),
+                            cv2.FONT_HERSHEY_SIMPLEX,
+                            0.4,
+                            cor,
+                            1
+                        )
+
+                rastros_rosto = {
+                    rastro_id: rastro
+                    for rastro_id, rastro in rastros_rosto.items()
+                    if contador_quadros - rastro["ultimo_quadro"] <= 10
+                }
 
                 with trava:
                     estado["pessoas"] = quantidade_pessoas
                     estado["rostos"] = quantidade_rostos
                     estado["rastreamentos"] = ids
+                    estado["identificacoes"] = identificacoes
 
                 imagem = imagem_exibicao
 
             else:
+                rastros_rosto.clear()
+
                 with trava:
                     estado["pessoas"] = 0
                     estado["rostos"] = 0
                     estado["rastreamentos"] = []
+                    estado["identificacoes"] = []
 
             sucesso, buffer = cv2.imencode(
                 ".jpg",
@@ -215,11 +749,16 @@ def gerar_imagem():
     finally:
         camera.release()
 
+        with trava_frame:
+            ultimo_frame = None
+
         with trava:
             estado["camera"] = "Não conectada"
             estado["pessoas"] = 0
             estado["rostos"] = 0
             estado["rastreamentos"] = []
+            estado["identificacoes"] = []
+
 
 @app.route("/video_feed")
 def video_feed():
@@ -227,6 +766,7 @@ def video_feed():
         gerar_imagem(),
         mimetype="multipart/x-mixed-replace; boundary=frame"
     )
+
 
 if __name__ == "__main__":
     registrar_evento("Sistema Sentinel iniciado")
