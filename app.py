@@ -2,7 +2,8 @@
 from flask import Flask, render_template, jsonify, Response, request
 from datetime import datetime
 import time
-from threading import Lock
+from threading import Lock, Thread
+from queue import Queue, Full
 from collections import deque, Counter
 from ultralytics import YOLO
 from reconhecimento import extrair_caracteristicas, comparar_rostos
@@ -21,6 +22,13 @@ import torch
 import numpy as np
 import os
 
+from firebase_service import (
+    salvar_pessoa as firebase_salvar_pessoa,
+    salvar_log as firebase_salvar_log,
+    excluir_pessoa as firebase_excluir_pessoa,
+    excluir_log as firebase_excluir_log
+)
+
 app = Flask(__name__)
 
 torch.set_num_threads(3)
@@ -37,6 +45,8 @@ trava_frame = Lock()
 trava_detector = Lock()
 trava_modelo = Lock()
 trava_cadastros = Lock()
+
+fila_firebase = Queue(maxsize=1000)
 
 ultimo_frame = None
 
@@ -56,6 +66,41 @@ LIMITE_SIMILARIDADE = 0.363
 TAMANHO_HISTORICO = 7
 MINIMO_CONFIRMACOES = 4
 DISTANCIA_MAXIMA = 120
+
+
+def trabalhador_firebase():
+    while True:
+        tarefa = fila_firebase.get()
+
+        try:
+            funcao, argumentos = tarefa
+            resultado = funcao(*argumentos)
+
+            if resultado is False:
+                print("[FIREBASE] A operação não foi confirmada.")
+
+        except Exception as erro:
+            print(f"[FIREBASE] Erro na sincronização: {erro}")
+
+        finally:
+            fila_firebase.task_done()
+
+
+def enviar_firebase(funcao, *argumentos):
+    try:
+        fila_firebase.put_nowait((funcao, argumentos))
+        return True
+
+    except Full:
+        print("[FIREBASE] Fila cheia. Operação não enviada.")
+        return False
+
+
+Thread(
+    target=trabalhador_firebase,
+    daemon=True,
+    name="FirebaseWorker"
+).start()
 
 
 def registrar_evento(mensagem):
@@ -206,11 +251,17 @@ def api_excluir_log(log_id):
             "mensagem": "Registro não encontrado."
         }), 404
 
+    firebase_enfileirado = enviar_firebase(
+        firebase_excluir_log,
+        log_id
+    )
+
     registrar_evento("Um registro do histórico foi excluído.")
 
     return jsonify({
         "sucesso": True,
-        "mensagem": "Registro excluído com sucesso."
+        "mensagem": "Registro excluído com sucesso.",
+        "firebase_enfileirado": firebase_enfileirado
     })
 
 
@@ -235,6 +286,11 @@ def api_excluir_pessoa(pessoa_id):
             "mensagem": "Não foi possível excluir a pessoa."
         }), 500
 
+    firebase_enfileirado = enviar_firebase(
+        firebase_excluir_pessoa,
+        pessoa_id
+    )
+
     quantidade = atualizar_cache_cadastros()
 
     registrar_evento(
@@ -244,7 +300,8 @@ def api_excluir_pessoa(pessoa_id):
     return jsonify({
         "sucesso": True,
         "mensagem": "Cadastro excluído com sucesso.",
-        "pessoas": quantidade
+        "pessoas": quantidade,
+        "firebase_enfileirado": firebase_enfileirado
     })
 
 
@@ -397,6 +454,13 @@ def api_cadastrar():
         capturas
     )
 
+    firebase_enfileirado = enviar_firebase(
+        firebase_salvar_pessoa,
+        pessoa_id,
+        nome,
+        classificacao
+    )
+
     atualizar_cache_cadastros()
 
     registrar_evento(
@@ -407,7 +471,9 @@ def api_cadastrar():
         "sucesso": True,
         "mensagem": f"{nome} cadastrado(a) com {len(capturas)} capturas!",
         "id": pessoa_id,
-        "capturas": len(capturas)
+        "capturas": len(capturas),
+        "firebase": firebase_enfileirado,
+        "firebase_enfileirado": firebase_enfileirado
     })
 
 
@@ -630,11 +696,20 @@ def gerar_imagem():
                             and texto != identificacao_anterior
                         ):
                             if texto == "Desconhecido":
-                                registrar_log_pessoa(
+                                log_id = registrar_log_pessoa(
                                     None,
                                     "Desconhecido",
                                     "desconhecido",
                                     "Pessoa sem cadastro detectada"
+                                )
+
+                                enviar_firebase(
+                                    firebase_salvar_log,
+                                    log_id,
+                                    "Desconhecido",
+                                    "desconhecido",
+                                    "Pessoa sem cadastro detectada",
+                                    None
                                 )
 
                                 registrar_evento(
@@ -645,11 +720,20 @@ def gerar_imagem():
                                 pessoa_match is not None
                                 and texto == identificacao
                             ):
-                                registrar_log_pessoa(
+                                log_id = registrar_log_pessoa(
                                     pessoa_match["id"],
                                     pessoa_match["nome"],
                                     pessoa_match["classificacao"],
                                     "Pessoa cadastrada detectada"
+                                )
+
+                                enviar_firebase(
+                                    firebase_salvar_log,
+                                    log_id,
+                                    pessoa_match["nome"],
+                                    pessoa_match["classificacao"],
+                                    "Pessoa cadastrada detectada",
+                                    pessoa_match["id"]
                                 )
 
                                 registrar_evento(

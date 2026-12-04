@@ -1,194 +1,203 @@
-
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Sentinel | Monitoramento</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+       <meta charset="UTF-8">
+       <meta name="viewport" content="width=device-width, initial-scale=1.0">
+       <title>Sentinel | Monitoramento</title>
+       <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-    <aside class="sidebar">
-        <div class="logo">
-            <div class="logo-icon">S</div>
-            <div>
-                <h2>Sentinel</h2>
-                <span>Monitoramento inteligente</span>
-            </div>
-        </div>
+       <aside class="sidebar">
+           <div class="logo">
+               <div class="logo-icon">S</div>
+               <div>
+                   <h2>Sentinel</h2>
+                   <span>Monitoramento inteligente</span>
+               </div>
+           </div>
 
-        <nav>
-            <div class="nav-item active">▦ <span>Painel principal</span></div>
-        </nav>
+           <nav>
+               <div class="nav-item active">▦ <span>Painel principal</span></div>
+           </nav>
 
-        <div class="sidebar-bottom">
-            <span class="connection-dot"></span>
-            Sistema local
-            <small>Windows · Python</small>
-        </div>
-    </aside>
+           <div class="sidebar-bottom">
+               <span class="connection-dot"></span>
+               Sistema local
+               <small>Windows · Python</small>
+           </div>
+       </aside>
 
-    <main class="main">
-        <header>
-            <div>
-                <span class="eyebrow">CENTRAL DE CONTROLE</span>
-                <h1>Painel principal</h1>
-                <p>Acompanhe o funcionamento do sistema.</p>
-            </div>
-            <div class="header-status">
-                <span class="connection-dot"></span>
-                Aplicação conectada
-            </div>
-        </header>
+       <main class="main">
+           <header>
+               <div>
+                   <span class="eyebrow">CENTRAL DE CONTROLE</span>
+                   <h1>Painel principal</h1>
+                   <p>Acompanhe o funcionamento do sistema.</p>
+               </div>
+               <div class="header-status">
+                   <span class="connection-dot"></span>
+                   Aplicação conectada
+               </div>
+           </header>
 
-        <section class="welcome">
-            <div>
-                <span class="eyebrow">VISÃO GERAL</span>
-                <h2>Bem-vindo ao Sentinel</h2>
-                <p>Controle o monitoramento e acompanhe os eventos do sistema.</p>
-            </div>
-            <div class="welcome-icon">⌁</div>
-        </section>
+           <section class="welcome">
+               <div>
+                   <span class="eyebrow">VISÃO GERAL</span>
+                   <h2>Bem-vindo ao Sentinel</h2>
+                   <p>Controle o monitoramento e acompanhe os eventos do sistema.</p>
+               </div>
+               <div class="welcome-icon">⌁</div>
+           </section>
 
-        <section class="cards">
-            <article class="card">
-                <div class="card-top">
-                    <span>Monitoramento</span>
-                    <span class="card-icon">◉</span>
-                </div>
-                <h2 id="monitor-status">PAUSADO</h2>
-                <p id="monitor-description">Aguardando inicialização</p>
-            </article>
+           <section class="cards">
+               <article class="card">
+                   <div class="card-top">
+                       <span>Monitoramento</span>
+                       <span class="card-icon">◉</span>
+                   </div>
+                   <h2 id="monitor-status">PAUSADO</h2>
+                   <p id="monitor-description">Aguardando inicialização</p>
+               </article>
 
-            <article class="card">
-                <div class="card-top">
-                    <span>Câmera</span>
-                    <span class="card-icon">▣</span>
-                </div>
-                <h2 id="camera-status">Não conectada</h2>
-                <p>Captura de imagens</p>
-            </article>
+               <article class="card">
+                   <div class="card-top">
+                       <span>Câmera</span>
+                       <span class="card-icon">▣</span>
+                   </div>
+                   <h2 id="camera-status">Não conectada</h2>
+                   <p>Captura de imagens</p>
+               </article>
 
-            <article class="card">
-                <div class="card-top">
-                    <span>ESP32</span>
-                    <span class="card-icon">⌘</span>
-                </div>
-                <h2 id="esp-status">Não conectada</h2>
-                <p>Controle físico</p>
-            </article>
+               <article class="card">
+                   <div class="card-top">
+                       <span>ESP32</span>
+                       <span class="card-icon">⌘</span>
+                   </div>
+                   <h2 id="esp-status">Não conectada</h2>
+                   <p>Controle físico</p>
+               </article>
 
-            <article class="card">
-                <div class="card-top">
-                    <span>Pessoas detectadas</span>
-                    <span class="card-icon">♙</span>
-                </div>
-                <h2 id="people-count">0</h2>
-                <p>Contagem ainda não integrada</p>
-            </article>
-        </section>
+               <article class="card">
+                   <div class="card-top">
+                       <span>Pessoas detectadas</span>
+                       <span class="card-icon">♙</span>
+                   </div>
+                   <h2 id="people-count">0</h2>
+                   <p>Pessoas no campo de visão</p>
+               </article>
+           </section>
 
-        <section class="content-grid">
-            <article class="panel camera-panel">
-                <div class="panel-heading">
-                    <div>
-                        <h3>Visualização da câmera</h3>
-                        <p>Área reservada para a webcam</p>
-                    </div>
-                    <span class="tag">TEMPO REAL</span>
-                </div>
+           <section class="content-grid">
+               <article class="panel camera-panel">
+                   <div class="panel-heading">
+                       <div>
+                           <h3>Visualização da câmera</h3>
+                           <p>Reconhecimento facial e rastreamento em tempo real</p>
+                       </div>
+                       <span class="tag">TEMPO REAL</span>
+                   </div>
 
-                <div class="camera-placeholder">
-                    <img src="{{ url_for('video_feed') }}" alt="Imagem da webcam" id="camera-feed">
-                </div>
+                   <div class="camera-placeholder">
+                       <img src="{{ url_for('video_feed') }}" alt="Imagem da webcam" id="camera-feed">
+                   </div>
 
-                <div class="controls">
-                    <button id="start-button" class="button start">▶ Iniciar monitoramento</button>
-                    <button id="pause-button" class="button pause">Ⅱ Pausar monitoramento</button>
-                </div>
-            </article>
+                   <div class="recognition-strip">
+                       <div class="recognition-strip-heading">
+                           <strong>Pessoas identificadas</strong>
+                           <span id="identified-count">0 identificadas</span>
+                       </div>
+                       <div id="identified-people" class="identified-people">
+                           <span class="recognition-empty">Aguardando identificações...</span>
+                       </div>
+                   </div>
 
-            <article class="panel events-panel">
-                <div class="panel-heading">
-                    <div>
-                        <h3>Histórico de eventos</h3>
-                        <p>Atividades recentes do sistema</p>
-                    </div>
-                    <span class="tag">TEMPO REAL</span>
-                </div>
+                   <div class="controls">
+                       <button id="start-button" class="button start">▶ Iniciar monitoramento</button>
+                       <button id="pause-button" class="button pause">Ⅱ Pausar monitoramento</button>
+                   </div>
+               </article>
 
-                <div id="event-list" class="event-list">
-                    <p class="empty">Nenhum evento registrado.</p>
-                </div>
-            </article>
-        </section>
+               <article class="panel events-panel">
+                   <div class="panel-heading">
+                       <div>
+                           <h3>Histórico de eventos</h3>
+                           <p>Atividades recentes do sistema</p>
+                       </div>
+                       <span class="tag">TEMPO REAL</span>
+                   </div>
 
-        <section class="panel people-management">
-            <div class="panel-heading">
-                <div>
-                    <h3>Cadastrar pessoa</h3>
-                    <p>Adicione uma pessoa ao reconhecimento facial.</p>
-                </div>
-                <span class="tag">CADASTRO</span>
-            </div>
+                   <div id="event-list" class="event-list">
+                       <p class="empty">Nenhum evento registrado.</p>
+                   </div>
+               </article>
+           </section>
 
-            <form id="register-form" class="register-form">
-                <div class="register-field">
-                    <label for="new-person-name">Nome da pessoa</label>
-                    <input type="text" id="new-person-name" placeholder="Digite o nome" required minlength="2">
-                </div>
+           <section class="panel people-management">
+               <div class="panel-heading">
+                   <div>
+                       <h3>Cadastrar pessoa</h3>
+                       <p>Adicione uma pessoa ao reconhecimento facial.</p>
+                   </div>
+                   <span class="tag">CADASTRO</span>
+               </div>
 
-                <div class="register-field">
-                    <label for="new-person-class">Classificação</label>
-                    <select id="new-person-class">
-                        <option value="confiável">Confiável</option>
-                        <option value="desconhecido" selected>Desconhecido</option>
-                        <option value="não confiável">Não confiável</option>
-                    </select>
-                </div>
+               <form id="register-form" class="register-form">
+                   <div class="register-field">
+                       <label for="new-person-name">Nome da pessoa</label>
+                       <input type="text" id="new-person-name" placeholder="Digite o nome" required minlength="2">
+                   </div>
 
-                <button type="submit" id="register-button" class="button start">
-                    Cadastrar pessoa
-                </button>
-            </form>
+                   <div class="register-field">
+                       <label for="new-person-class">Classificação</label>
+                       <select id="new-person-class">
+                           <option value="confiável">Confiável</option>
+                           <option value="desconhecido" selected>Desconhecido</option>
+                           <option value="não confiável">Não confiável</option>
+                       </select>
+                   </div>
 
-            <p id="register-feedback" class="register-feedback"></p>
-        </section>
+                   <button type="submit" id="register-button" class="button start">
+                       Cadastrar pessoa
+                   </button>
+               </form>
 
-        <section class="panel people-management">
-            <div class="panel-heading">
-                <div>
-                    <h3>Pessoas cadastradas</h3>
-                    <p>Consulte as pessoas armazenadas no Sentinel.</p>
-                </div>
-                <span class="tag">CADASTROS</span>
-            </div>
+               <p id="register-feedback" class="register-feedback"></p>
+           </section>
 
-            <div id="people-list" class="people-list">
-                <p class="empty">Carregando cadastros...</p>
-            </div>
-        </section>
+           <section class="panel people-management">
+               <div class="panel-heading">
+                   <div>
+                       <h3>Pessoas cadastradas</h3>
+                       <p>Consulte as pessoas armazenadas no Sentinel.</p>
+                   </div>
+                   <span class="tag">CADASTROS</span>
+               </div>
 
-        <section class="panel people-management">
-            <div class="panel-heading">
-                <div>
-                    <h3>Histórico de pessoas</h3>
-                    <p>Registro individual das pessoas detectadas pela câmera.</p>
-                </div>
-                <span class="tag">REGISTROS</span>
-            </div>
+               <div id="people-list" class="people-list">
+                   <p class="empty">Carregando cadastros...</p>
+               </div>
+           </section>
 
-            <div id="person-log-list" class="person-log-list">
-                <p class="empty">Carregando histórico...</p>
-            </div>
-        </section>
+           <section class="panel people-management">
+               <div class="panel-heading">
+                   <div>
+                       <h3>Histórico de pessoas</h3>
+                       <p>Registro individual das pessoas detectadas pela câmera.</p>
+                   </div>
+                   <span class="tag">REGISTROS</span>
+               </div>
 
-        <footer>
-            <span>Sentinel · Sistema de Monitoramento · Versão 1.0</span>
-            <span id="clock"></span>
-        </footer>
-    </main>
+               <div id="person-log-list" class="person-log-list">
+                   <p class="empty">Carregando histórico...</p>
+               </div>
+           </section>
 
-    <script src="{{ url_for('static', filename='script.js') }}"></script>
+           <footer>
+               <span>Sentinel · Sistema de Monitoramento · Versão 1.0</span>
+               <span id="clock"></span>
+           </footer>
+       </main>
+
+       <script src="{{ url_for('static', filename='script.js') }}"></script>
 </body>
 </html>

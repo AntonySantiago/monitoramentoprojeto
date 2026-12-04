@@ -4,3 +4,4 @@ __pycache__/
 *.pyc
 .env
 .vscode/
+firebase_credentials.json
