@@ -22,6 +22,13 @@ import torch
 import numpy as np
 import os
 
+# Comunicacao USB Serial com a ESP32
+try:
+    import serial
+    import serial.tools.list_ports
+except ImportError:
+    serial = None
+
 from firebase_service import (
     salvar_pessoa as firebase_salvar_pessoa,
     salvar_log as firebase_salvar_log,
@@ -57,7 +64,9 @@ estado = {
     "pessoas": 0,
     "rostos": 0,
     "rastreamentos": [],
-    "identificacoes": []
+    "identificacoes": [],
+    "presenca": False,
+    "modo_operacao": "Desconhecido"
 }
 
 eventos = []
@@ -505,6 +514,162 @@ def pausar():
     return jsonify({"sucesso": True})
 
 
+# ============================================================
+# COMUNICACAO USB SERIAL COM A ESP32
+# ============================================================
+
+
+def processar_comando_esp32(comando):
+    comando = comando.strip().upper()
+
+    if comando == "ATIVAR":
+        with trava:
+            mudou = not estado["monitoramento"]
+            estado["monitoramento"] = True
+
+        if mudou:
+            registrar_evento("Monitoramento iniciado pela ESP32")
+
+    elif comando == "DESATIVAR":
+        with trava:
+            mudou = estado["monitoramento"]
+            estado["monitoramento"] = False
+            estado["pessoas"] = 0
+            estado["rostos"] = 0
+            estado["rastreamentos"] = []
+            estado["identificacoes"] = []
+
+        if mudou:
+            registrar_evento("Monitoramento pausado pela ESP32")
+
+    elif comando == "PRESENCA DETECTADA":
+        with trava:
+            mudou = not estado["presenca"]
+            estado["presenca"] = True
+
+        if mudou:
+            registrar_evento("Sensor PIR: presença detectada")
+
+    elif comando == "SEM PRESENCA":
+        with trava:
+            mudou = estado["presenca"]
+            estado["presenca"] = False
+
+        if mudou:
+            registrar_evento("Sensor PIR: sem presença")
+
+    elif comando == "MODO_AUTOMATICO":
+        with trava:
+            estado["modo_operacao"] = "Automático"
+
+        registrar_evento("ESP32: modo automático ativado")
+
+    elif comando == "MODO_MANUAL_DESATIVADO":
+        with trava:
+            estado["modo_operacao"] = "Manual"
+
+        registrar_evento("ESP32: modo manual ativado")
+
+    elif comando == "SENTINEL_CONTROLADOR_INICIADO":
+        registrar_evento("Controlador ESP32 iniciado")
+
+    else:
+        print(f"[ESP32] Comando não reconhecido: {comando}")
+
+
+
+def porta_parece_esp32(porta):
+    """Identifica a ESP32 conectada na porta COM3."""
+    return porta.device.upper() == "COM3"
+
+
+def comunicacao_esp32():
+    """Procura a ESP32 e recebe seus comandos sem bloquear o Flask."""
+    if serial is None:
+        print("[ESP32] pyserial não instalado. Execute: pip install pyserial")
+        with trava:
+            estado["esp32"] = "Biblioteca pyserial ausente"
+        return
+
+    while True:
+        conexao = None
+        porta_conectada = None
+
+        try:
+            portas = serial.tools.list_ports.comports()
+            porta_esp32 = next(
+                (porta for porta in portas if porta_parece_esp32(porta)),
+                None
+            )
+
+            if porta_esp32 is None:
+                with trava:
+                    estado["esp32"] = "Não conectada"
+                time.sleep(2)
+                continue
+
+            porta_conectada = porta_esp32.device
+            print(f"[ESP32] Tentando conectar em {porta_conectada}...")
+
+            conexao = serial.Serial(
+                port=porta_conectada,
+                baudrate=115200,
+                timeout=1,
+                write_timeout=1
+            )
+
+            time.sleep(2)
+            conexao.reset_input_buffer()
+
+            with trava:
+                estado["esp32"] = "Conectada"
+
+            registrar_evento(f"ESP32 conectada na porta {porta_conectada}")
+            print(f"[ESP32] Conectada em {porta_conectada}")
+
+            while conexao.is_open:
+                linha = conexao.readline()
+
+                if not linha:
+                    continue
+
+                mensagem = linha.decode("utf-8", errors="ignore").strip()
+
+                if mensagem:
+                    print(f"[ESP32] {mensagem}")
+
+                    processar_comando_esp32(mensagem)
+
+                    with trava:
+                        print(
+                            "[DEBUG] Estado do monitoramento:",
+                            estado["monitoramento"]
+                        )
+
+        except (serial.SerialException, OSError) as erro:
+            print(f"[ESP32] Erro na comunicação: {erro}")
+
+        except Exception as erro:
+            print(f"[ESP32] Erro inesperado: {erro}")
+
+        finally:
+            if conexao is not None:
+                try:
+                    if conexao.is_open:
+                        conexao.close()
+                except Exception:
+                    pass
+
+            with trava:
+                estava_conectada = estado["esp32"] == "Conectada"
+                estado["esp32"] = "Não conectada"
+
+            if estava_conectada:
+                registrar_evento("ESP32 desconectada")
+                print("[ESP32] Desconectada")
+
+        time.sleep(2)
+
 def reconhecer_rosto(caracteristicas):
     melhor_pessoa = None
     maior_similaridade = -1
@@ -854,6 +1019,12 @@ def video_feed():
 
 if __name__ == "__main__":
     registrar_evento("Sistema Sentinel iniciado")
+
+    Thread(
+        target=comunicacao_esp32,
+        daemon=True,
+        name="ESP32Worker"
+    ).start()
 
     app.run(
         host="127.0.0.1",

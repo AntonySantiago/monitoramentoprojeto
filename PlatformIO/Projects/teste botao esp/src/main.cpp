@@ -4,91 +4,114 @@
 const int PINO_PIR = 4;
 const int PINO_SWITCH = 25;
 
-const unsigned long TEMPO_AUSENCIA = 15000;
+const unsigned long TEMPO_AUSENCIA = 3000;
 const unsigned long TEMPO_DEBOUNCE = 50;
+const unsigned long TEMPO_ESTABILIZACAO = 10000;
 
+bool presencaDetectada = false;
 bool sentinelAtivo = false;
 bool modoAutomatico = true;
 
-bool estadoAnteriorSwitch = HIGH;
-bool ultimaLeituraSwitch = HIGH;
+bool leituraAnteriorSwitch = HIGH;
+bool estadoEstavelSwitch = HIGH;
 
-unsigned long tempoAusencia = 0;
 unsigned long ultimoDebounce = 0;
+unsigned long ultimoMovimento = 0;
+unsigned long inicioSistema = 0;
 
-void enviarComando(bool ativar) {
-  sentinelAtivo = ativar;
+void enviarComando(const char* comando) {
+    Serial.println(comando);
+}
 
-  if (ativar) {
-    Serial.println("ATIVAR");
-  } else {
-    Serial.println("DESATIVAR");
-  }
+void ativarSentinel() {
+    if (!sentinelAtivo) {
+        sentinelAtivo = true;
+        enviarComando("ATIVAR");
+    }
+}
+
+void desativarSentinel() {
+    if (sentinelAtivo) {
+        sentinelAtivo = false;
+        enviarComando("DESATIVAR");
+    }
 }
 
 void setup() {
-  Serial.begin(115200);
+    Serial.begin(115200);
 
-  pinMode(PINO_PIR, INPUT);
-  pinMode(PINO_SWITCH, INPUT_PULLUP);
+    pinMode(PINO_PIR, INPUT);
+    pinMode(PINO_SWITCH, INPUT_PULLUP);
 
-  Serial.println("SENTINEL_CONTROLADOR_INICIADO");
-  Serial.println("MODO_AUTOMATICO");
+    inicioSistema = millis();
+
+    enviarComando("SENTINEL_CONTROLADOR_INICIADO");
+    enviarComando("MODO_AUTOMATICO");
+
+    Serial.println("AGUARDANDO ESTABILIZACAO DO PIR");
 }
 
 void loop() {
-  unsigned long agora = millis();
+    unsigned long agora = millis();
 
-  int presenca = digitalRead(PINO_PIR);
-  int leituraSwitch = digitalRead(PINO_SWITCH);
+    int leituraSwitch = digitalRead(PINO_SWITCH);
 
-  // Controle do switch
-  if (leituraSwitch != ultimaLeituraSwitch) {
-    ultimoDebounce = agora;
-    ultimaLeituraSwitch = leituraSwitch;
-  }
-
-  if ((agora - ultimoDebounce) > TEMPO_DEBOUNCE) {
-    if (leituraSwitch == LOW && estadoAnteriorSwitch == HIGH) {
-      modoAutomatico = !modoAutomatico;
-
-      if (!modoAutomatico) {
-        enviarComando(false);
-        Serial.println("MODO_MANUAL_DESATIVADO");
-      } else {
-        Serial.println("MODO_AUTOMATICO");
-        tempoAusencia = 0;
-      }
+    if (leituraSwitch != leituraAnteriorSwitch) {
+        ultimoDebounce = agora;
+        leituraAnteriorSwitch = leituraSwitch;
     }
 
-    estadoAnteriorSwitch = leituraSwitch;
-  }
+    if (agora - ultimoDebounce >= TEMPO_DEBOUNCE) {
+        if (leituraSwitch != estadoEstavelSwitch) {
+            estadoEstavelSwitch = leituraSwitch;
 
-  // Controle automático pelo PIR
-  if (modoAutomatico) {
+            if (estadoEstavelSwitch == LOW) {
+                modoAutomatico = !modoAutomatico;
 
-    if (presenca == HIGH) {
-      tempoAusencia = 0;
+                if (modoAutomatico) {
+                    enviarComando("MODO_AUTOMATICO");
 
-      if (!sentinelAtivo) {
-        enviarComando(true);
-      }
-
-    } else {
-
-      if (sentinelAtivo) {
-
-        if (tempoAusencia == 0) {
-          tempoAusencia = agora;
+                    if (presencaDetectada) {
+                        ativarSentinel();
+                    }
+                } else {
+                    enviarComando("MODO_MANUAL_DESATIVADO");
+                    desativarSentinel();
+                }
+            }
         }
-
-        if (agora - tempoAusencia >= TEMPO_AUSENCIA) {
-          enviarComando(false);
-          tempoAusencia = 0;
-        }
-      }
     }
-  }
 
-  delay(10);
+    if (agora - inicioSistema < TEMPO_ESTABILIZACAO) {
+        delay(10);
+        return;
+    }
+
+    int leituraPIR = digitalRead(PINO_PIR);
+
+    if (leituraPIR == HIGH) {
+        ultimoMovimento = agora;
+
+        if (!presencaDetectada) {
+            presencaDetectada = true;
+            enviarComando("PRESENCA DETECTADA");
+        }
+
+        if (modoAutomatico) {
+            ativarSentinel();
+        }
+    }
+
+    if (presencaDetectada && leituraPIR == LOW) {
+        if (agora - ultimoMovimento >= TEMPO_AUSENCIA) {
+            presencaDetectada = false;
+            enviarComando("SEM PRESENCA");
+
+            if (modoAutomatico) {
+                desativarSentinel();
+            }
+        }
+    }
+
+    delay(10);
 }
