@@ -1,7 +1,7 @@
 
 #include <Arduino.h>
 
-const int PINO_PIR = 4;
+const int PINO_PIR = 2;
 const int PINO_SWITCH = 25;
 
 const unsigned long TEMPO_AUSENCIA = 3000;
@@ -10,7 +10,6 @@ const unsigned long TEMPO_ESTABILIZACAO = 10000;
 
 bool presencaDetectada = false;
 bool sentinelAtivo = false;
-bool modoAutomatico = true;
 
 bool leituraAnteriorSwitch = HIGH;
 bool estadoEstavelSwitch = HIGH;
@@ -23,17 +22,15 @@ void enviarComando(const char* comando) {
     Serial.println(comando);
 }
 
-void ativarSentinel() {
-    if (!sentinelAtivo) {
-        sentinelAtivo = true;
-        enviarComando("ATIVAR");
-    }
-}
+void alternarSentinel() {
+    sentinelAtivo = !sentinelAtivo;
 
-void desativarSentinel() {
     if (sentinelAtivo) {
-        sentinelAtivo = false;
+        enviarComando("ATIVAR");
+        Serial.println("SENTINEL LIGADO");
+    } else {
         enviarComando("DESATIVAR");
+        Serial.println("SENTINEL DESLIGADO");
     }
 }
 
@@ -46,8 +43,9 @@ void setup() {
     inicioSistema = millis();
 
     enviarComando("SENTINEL_CONTROLADOR_INICIADO");
-    enviarComando("MODO_AUTOMATICO");
+    enviarComando("DESATIVAR");
 
+    Serial.println("CONTROLADOR INICIADO");
     Serial.println("AGUARDANDO ESTABILIZACAO DO PIR");
 }
 
@@ -66,18 +64,7 @@ void loop() {
             estadoEstavelSwitch = leituraSwitch;
 
             if (estadoEstavelSwitch == LOW) {
-                modoAutomatico = !modoAutomatico;
-
-                if (modoAutomatico) {
-                    enviarComando("MODO_AUTOMATICO");
-
-                    if (presencaDetectada) {
-                        ativarSentinel();
-                    }
-                } else {
-                    enviarComando("MODO_MANUAL_DESATIVADO");
-                    desativarSentinel();
-                }
+                alternarSentinel();
             }
         }
     }
@@ -96,20 +83,12 @@ void loop() {
             presencaDetectada = true;
             enviarComando("PRESENCA DETECTADA");
         }
-
-        if (modoAutomatico) {
-            ativarSentinel();
-        }
     }
 
     if (presencaDetectada && leituraPIR == LOW) {
         if (agora - ultimoMovimento >= TEMPO_AUSENCIA) {
             presencaDetectada = false;
             enviarComando("SEM PRESENCA");
-
-            if (modoAutomatico) {
-                desativarSentinel();
-            }
         }
     }
 

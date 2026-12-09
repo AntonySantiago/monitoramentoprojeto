@@ -579,8 +579,8 @@ def processar_comando_esp32(comando):
 
 
 def porta_parece_esp32(porta):
-    """Identifica a ESP32 conectada na porta COM3."""
-    return porta.device.upper() == "COM3"
+    """Identifica a ESP32 conectada na porta COM4."""
+    return porta.device.upper() == "COM4"
 
 
 def comunicacao_esp32():
